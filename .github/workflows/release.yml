@@ -1,6 +1,7 @@
 name: Release
 
 # Builds, signs and publishes a release when a version tag is pushed.
+# Run it by hand to test the build and signing without publishing anything.
 #
 # Repository secrets:
 #   SIGNING_KEYSTORE  signing.jks, base64-encoded
@@ -8,6 +9,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,6 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Check the tag matches the version
+        if: github.ref_type == 'tag'
         run: |
           version="$(sed -n 's/^version=//p' module/module.prop)"
           if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
@@ -44,7 +47,19 @@ jobs:
           fi
           umask 077
           base64 -d <<< "$SIGNING_KEYSTORE" > "$RUNNER_TEMP/signing.jks"
-          keytool -list -keystore "$RUNNER_TEMP/signing.jks" -storepass:env KEYSTORE_PASS > /dev/null
+          echo "Key file size: $(stat -c %s "$RUNNER_TEMP/signing.jks") bytes"
+          if [[ "$KEYSTORE_PASS" =~ ^[[:space:]]|[[:space:]]$ ]]; then
+            echo "::warning::KEYSTORE_PASS starts or ends with a space or line break"
+          fi
+          if LC_ALL=C grep -q '[^ -~]' <<< "$KEYSTORE_PASS"; then
+            echo "::warning::KEYSTORE_PASS contains characters other than plain English letters, numbers and symbols"
+          fi
+          # keytool prints its errors to stdout.
+          if ! output="$(keytool -list -keystore "$RUNNER_TEMP/signing.jks" -storepass:env KEYSTORE_PASS 2>&1)"; then
+            echo "$output"
+            echo "::error::Couldn't open the signing key: $(tail -n 1 <<< "$output")"
+            exit 1
+          fi
 
       - name: Build
         env:
@@ -56,6 +71,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/signing.jks"
 
       - name: Publish the release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

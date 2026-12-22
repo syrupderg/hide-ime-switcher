@@ -119,6 +119,9 @@ needs two repository secrets: `SIGNING_KEYSTORE` (`signing.jks`, base64-encoded)
 
 The workflow stops if the tag and the versions don't match, or if the key is missing.
 
+To test the build and signing without publishing, run the workflow by hand from the
+**Actions** tab, or with `gh workflow run release.yml`.
+
 ## Layout
 
 ```text
