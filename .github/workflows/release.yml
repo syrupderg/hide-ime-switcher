@@ -1,0 +1,63 @@
+name: Release
+
+# Builds, signs and publishes a release when a version tag is pushed.
+#
+# Repository secrets:
+#   SIGNING_KEYSTORE  signing.jks, base64-encoded
+#   KEYSTORE_PASS     its password
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag matches the version
+        run: |
+          version="$(sed -n 's/^version=//p' module/module.prop)"
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in module/module.prop"
+            exit 1
+          fi
+          if ! grep -qF "android:versionName=\"$version\"" overlay/AndroidManifest.xml; then
+            echo "::error::versionName in overlay/AndroidManifest.xml isn't $version"
+            exit 1
+          fi
+
+      # build.sh creates a new key when the keystore is missing, so stop here instead.
+      - name: Restore the signing key
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [[ -z "$SIGNING_KEYSTORE" || -z "$KEYSTORE_PASS" ]]; then
+            echo "::error::Set the SIGNING_KEYSTORE and KEYSTORE_PASS repository secrets"
+            exit 1
+          fi
+          umask 077
+          base64 -d <<< "$SIGNING_KEYSTORE" > "$RUNNER_TEMP/signing.jks"
+          keytool -list -keystore "$RUNNER_TEMP/signing.jks" -storepass:env KEYSTORE_PASS > /dev/null
+
+      - name: Build
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: KEYSTORE="$RUNNER_TEMP/signing.jks" ./build.sh
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/signing.jks"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/hide_ime_switcher.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
