@@ -1,11 +1,7 @@
 name: Release
 
-# Builds, signs and publishes a release when a version tag is pushed.
-# Run it by hand to test the build and signing without publishing anything.
-#
-# Repository secrets:
-#   SIGNING_KEYSTORE  signing.jks, base64-encoded
-#   KEYSTORE_PASS     its password
+# Builds the module zip and publishes a release when a version tag is pushed.
+# Run it by hand to test the build without publishing anything.
 on:
   push:
     tags: ["v*"]
@@ -27,53 +23,19 @@ jobs:
         run: |
           version="$(sed -n 's/^version=//p' module/module.prop)"
           if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in module/module.prop"
-            exit 1
-          fi
-          if ! grep -qF "android:versionName=\"$version\"" overlay/AndroidManifest.xml; then
-            echo "::error::versionName in overlay/AndroidManifest.xml isn't $version"
-            exit 1
-          fi
-
-      # build.sh creates a new key when the keystore is missing, so stop here instead.
-      - name: Restore the signing key
-        env:
-          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-        run: |
-          if [[ -z "$SIGNING_KEYSTORE" || -z "$KEYSTORE_PASS" ]]; then
-            echo "::error::Set the SIGNING_KEYSTORE and KEYSTORE_PASS repository secrets"
-            exit 1
-          fi
-          umask 077
-          base64 -d <<< "$SIGNING_KEYSTORE" > "$RUNNER_TEMP/signing.jks"
-          echo "Key file size: $(stat -c %s "$RUNNER_TEMP/signing.jks") bytes"
-          if [[ "$KEYSTORE_PASS" =~ ^[[:space:]]|[[:space:]]$ ]]; then
-            echo "::warning::KEYSTORE_PASS starts or ends with a space or line break"
-          fi
-          if LC_ALL=C grep -q '[^ -~]' <<< "$KEYSTORE_PASS"; then
-            echo "::warning::KEYSTORE_PASS contains characters other than plain English letters, numbers and symbols"
-          fi
-          # keytool prints its errors to stdout.
-          if ! output="$(keytool -list -keystore "$RUNNER_TEMP/signing.jks" -storepass:env KEYSTORE_PASS 2>&1)"; then
-            echo "$output"
-            echo "::error::Couldn't open the signing key: $(tail -n 1 <<< "$output")"
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in module/module.prop (expected v$version)"
             exit 1
           fi
 
       - name: Build
-        env:
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
-        run: KEYSTORE="$RUNNER_TEMP/signing.jks" ./build.sh
-
-      - name: Delete the signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/signing.jks"
+        run: |
+          (cd module && zip -r ../hide_ime_switcher.zip .)
+          unzip -t hide_ime_switcher.zip
 
       - name: Publish the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/hide_ime_switcher.zip \
+          gh release create "$GITHUB_REF_NAME" hide_ime_switcher.zip \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes

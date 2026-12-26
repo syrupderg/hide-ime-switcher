@@ -1,6 +1,6 @@
 id=hide_ime_switcher
 name=Hide keyboard switcher (globe)
-version=2.0
-versionCode=2
+version=3.0
+versionCode=3
 author=syrupderg
-description=Hides the globe keyboard-switcher button in the navigation bar. Disable or remove and reboot to bring it back.
+description=Hides the globe keyboard-switcher button in the navigation bar. Use the Action button to turn it on or off. Turn it back on there before removing the module, or reboot afterwards.

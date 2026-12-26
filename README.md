@@ -1,13 +1,14 @@
 # Hide keyboard switcher (globe)
 
-A Magisk module that removes the globe icon Xiaomi HyperOS shows in the
-navigation bar whenever the keyboard is open, so you stop pressing it by accident.
+A root module that removes the globe icon Xiaomi HyperOS shows in the navigation
+bar whenever the keyboard is open, so you stop pressing it by accident.
 
 Your keyboards and languages stay installed and enabled. Only the button goes away.
+The module is a few small shell scripts: no APK, and no system files are replaced.
 
 ## Compatibility
 
-Requires root with Magisk and 3-button navigation.
+Requires root and 3-button navigation.
 
 Tested on one setup so far:
 
@@ -16,41 +17,38 @@ Tested on one setup so far:
 | Device | Xiaomi `garnet` |
 | ROM | HyperOS `OS3.0.307.0.WNRCNXM` (China) |
 | Android | 16 |
-| Magisk | 31.1 |
+| Root | KernelSU Next 3.4.2, without a metamodule |
 
-It may work on other HyperOS versions and devices whose SystemUI has a layout
-named `ime_switcher`. To check yours before installing (needs `adb` and `aapt2`):
+Magisk, KernelSU and APatch should work too, but are untested with this version.
+
+It may work on other HyperOS versions and devices. To check yours before installing:
 
 ```bash
-adb pull "$(adb shell pm path com.android.systemui | head -n 1 | tr -d '\r' | cut -d: -f2)" SystemUI.apk
-aapt2 dump resources SystemUI.apk | grep "layout/ime_switcher"
+adb shell cmd overlay lookup com.android.systemui com.android.systemui:string/config_navBarLayout
 ```
 
-If the second command prints nothing, this module won't work on your phone. A match
-is a good sign, not a guarantee.
-
-KernelSU and APatch are untested.
+The output should contain `right[`, for example
+`left[.5W],recent[1WC];home;back[1WC],right[.5W]`. That's a good sign, not a guarantee.
 
 ## Install
 
 1. Download `hide_ime_switcher.zip` from Releases, or [build it](#build).
-2. In the Magisk app, open **Modules** and choose **Install from storage**.
-3. Pick the zip, then restart the phone.
+2. In your root manager, open **Modules** and install the zip.
 
-To check that it loaded:
+The globe disappears during installation. The module hides it again at every startup.
 
-```bash
-adb shell cmd overlay list | grep imeswitcher
-```
+If you're updating from version 2.0, which used an APK, restart once to finish
+removing the old overlay.
 
-`[x] com.local.overlay.imeswitcher` means the overlay is active.
+## Turn the globe on or off
+
+Press the module's **Action** button. It works after the first restart following
+installation, and your choice is kept after later restarts.
 
 ## Uninstall
 
-Turn off or remove the module in the Magisk app, then restart.
-
-If the phone doesn't start properly, boot into Android safe mode. Magisk then
-disables **all** modules, and you can turn the others back on afterwards.
+Turn the globe back on with the **Action** button, then remove the module. If you
+remove the module first, restart to get the globe back.
 
 ## Switching keyboards without the globe
 
@@ -72,60 +70,47 @@ the "show the switcher" value passed on is always `true`:
 Utilities.updateNavbarFlagsFromIme(mNavbarFlags, backDisposition, isImeVisible, true);
 ```
 
-So the button appears whenever a keyboard is open, however many keyboards or
-languages are enabled.
+So this module leaves the button out of the bar instead. SystemUI builds the bar from
+a text resource, `config_navBarLayout`, or `config_navBarLayout_reverse` when Back and
+Recents are swapped:
 
-This module leaves that code alone and replaces the button's layout instead. A
-static runtime resource overlay (RRO) swaps SystemUI's `layout/ime_switcher` for an
-empty `Space` with no ID. SystemUI looks the button up by ID, finds nothing, and has
-nothing to show or tap.
+```text
+left[.5W],recent[1WC];home;back[1WC],right[.5W]
+```
 
-Magisk mounts the overlay into `/product/overlay` at boot. The real partition isn't
-modified.
+`right` holds the globe. The module reads the phone's own text, replaces `right` with
+an empty `space` of the same width, and applies it with Android's `cmd overlay
+fabricate`, which needs root. The other buttons stay where they are.
 
-## Does it work without root?
+These overlays don't stay active after a restart, so the module applies them again at
+each startup. The globe can appear for a moment before that.
 
-No. Creating this overlay from an ADB shell is refused without root, and Android
-doesn't normally accept a SystemUI overlay installed as a regular app.
-
-On China ROMs, gesture navigation may avoid the globe: the tested ROM's code skips
-this step in gesture mode. That comes from reading the code and hasn't been tested.
+`right` also holds Android's accessibility button, so that is hidden as well if you
+use it in the navigation bar.
 
 ## Build
 
-You need:
-
-- Android SDK build-tools (`aapt2`, `zipalign`, `apksigner`) and an SDK platform
-- a JDK (`keytool`)
-- `zip`
-
 ```bash
-./build.sh
+(cd module && zip -r ../hide_ime_switcher.zip .)
 ```
-
-The module is written to `dist/hide_ime_switcher.zip`. The first build creates a
-signing key, `signing.jks`, which Git ignores. Set `ANDROID_HOME` if your SDK isn't
-in `~/Android/Sdk`; the other options are listed at the top of `build.sh`.
 
 ## Releasing
 
-Pushing a version tag makes GitHub Actions build, sign and publish the release. It
-needs two repository secrets: `SIGNING_KEYSTORE` (`signing.jks`, base64-encoded) and
-`KEYSTORE_PASS`.
+Pushing a version tag makes GitHub Actions build and publish the release.
 
-1. Raise `version` and `versionCode` in `module/module.prop`, and `versionName` and
-   `versionCode` in `overlay/AndroidManifest.xml`.
-2. Commit, then push a matching tag, such as `v2.1` for version `2.1`.
+1. Raise `version` and `versionCode` in `module/module.prop`.
+2. Commit, then push a matching tag, such as `v3.1` for version `3.1`.
 
-The workflow stops if the tag and the versions don't match, or if the key is missing.
-
-To test the build and signing without publishing, run the workflow by hand from the
-**Actions** tab, or with `gh workflow run release.yml`.
+The workflow stops if the tag and the version don't match. To test the build without
+publishing, run it by hand from the **Actions** tab, or with
+`gh workflow run release.yml`.
 
 ## Layout
 
 ```text
-overlay/    source of the resource overlay APK
-module/     Magisk module files
-build.sh    builds both into a flashable zip
+module/module.prop    module name and version
+module/globe.sh       hides or shows the globe
+module/service.sh     runs at startup
+module/action.sh      runs when the Action button is pressed
+module/customize.sh   runs during installation
 ```
